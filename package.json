@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "playwright-core": "^1.56.1",
+    "yazl": "^3.3.1"
+  }
+}

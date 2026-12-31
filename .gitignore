@@ -1,0 +1,12 @@
+node_modules/
+.env*
+.venv/
+data/
+*.db*
+*.sqlite*
+*.mp4
+*.zip
+*.log
+*.pem
+*.key
+__pycache__/

@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="adshelf" content="1"><meta name="referrer" content="no-referrer"><title>AdShelf · 广告素材库</title><link rel="stylesheet" href="style.css">
+<header><nav><b><i>▶</i> AdShelf</b><span>广告素材库</span><button id="help">使用指南</button></nav></header>
+<main><section class="hero">
+<small>ADSHELF　/　素材工作台　v0.5</small><h1>从广告链接到素材库</h1><p>输入 Facebook 广告详情链接或编号，每行一条，最多 50 条。</p>
+<div class="box"><textarea rows="3" aria-label="广告链接" placeholder="https://www.facebook.com/ads/library/?id=…"></textarea><div class="bar"><button id="paste">▣　粘贴</button><span id="amount">0 / 50</span><button class="primary" id="go">开始解析　→</button></div></div>
+<div class="bar"><label><input type="checkbox" id="hd"> 仅解析 HD 源</label><button id="import">＋　导入已有 CSV</button><input type="file" accept=".csv" hidden></div>
+<svg viewBox="0 0 360 300" aria-hidden="true">
+<defs><pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.3" fill="#77af9c"/></pattern><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#8db5fa"/><stop offset="1" stop-color="#f5efcb"/></linearGradient></defs>
+<circle cx="182" cy="155" r="138" fill="#bde9d9"/><path fill="url(#dots)" d="M12 46h106v96H12zM258 170h96v88h-96z"/>
+<g transform="rotate(-13 160 160)"><rect x="46" y="52" width="166" height="192" rx="16" fill="white"/><rect x="55" y="61" width="148" height="140" rx="10" fill="#ffb17b"/><circle cx="104" cy="110" r="26" fill="#ffe691"/><path d="M55 172L104 127L190 201H55" fill="#ee7950"/></g>
+<g transform="rotate(10 218 150)"><rect x="126" y="32" width="162" height="222" rx="18" fill="#124941"/><rect x="135" y="41" width="144" height="174" rx="11" fill="url(#sky)"/><path d="M135 174L194 103L279 193V212H135" fill="#539e99"/><path d="M135 194L237 126L279 163V214H135" fill="#24796e"/><circle cx="207" cy="128" r="31" fill="white"/><path d="M200 114v28l21-14" fill="#154e48"/><path d="M145 234H268" stroke="#649589" stroke-width="4"/><path d="M145 234H196" stroke="#aff981" stroke-width="4"/></g>
+<circle cx="284" cy="227" r="33" fill="#b8fa78"/><path d="M284 210v28m-12-12 12 12 12-12m-25 18h26" stroke="#153d32" stroke-width="4" fill="none"/><path d="M95 14q0 22 22 22-22 0-22 22 0-22-22-22 22 0 22-22" fill="#176859"/></svg></section>
+<div id="stats"></div><div id="msg" role="status"></div><div id="queue"></div>
+<div class="bar title"><h2>素材库 <em>0</em></h2><button id="csv">导出 CSV</button><button class="primary" id="download">下载所选</button></div>
+<div class="bar filters"><button class="on" id="all">全部</button><button id="fav">☆ 收藏</button><button id="reuse">多广告复用</button><button id="sent">已传输</button><select id="quality" aria-label="最低画质"><option value="0">所有画质</option><option value="720">720p 以上</option><option value="1080">1080p 以上</option></select><input type="search" placeholder="搜索编号、广告主、文案"><select id="sort" aria-label="排序"><option>最近导入</option><option>复用数优先</option><option>分辨率优先</option></select></div>
+<div class="bar lower"><label><input type="checkbox"> 全选当前结果</label><span id="count"></span><button id="clear">清空共享库</button></div>
+<div id="grid"></div><footer>AdShelf　/　单一共享库 · 关联按视频路径去重，复用数取已关联编号数和导入值中的较大者。已传输表示服务器发送完成。</footer></main>
+<dialog><button id="close">关闭 ×</button><h2>网页使用指南</h2><p>粘贴广告详情链接或数字编号，点开始解析。服务器使用独立浏览器打开公开广告，不读取你的 Facebook 登录信息。</p><p>默认优先 HD，缺失时尝试 SD 或画质待测的视频。HD 源不保证实际分辨率。选择视频后，单条下载 MP4，多条打包 ZIP。每批最多 50 条。仅保存获准使用的素材。</p><p>登录限制、广告过期或没有匹配视频时可能失败。可导入 Meta HD 的文案 CSV，下载时视频地址会发送到本站服务器。广告文案、编号、首帧和收藏保存在服务器，所有有权访问本站的人共享。临时链接过期后可按编号更新。</p></dialog><script src="app.js"></script></html>

@@ -1,0 +1,21 @@
+services:
+  adshelf:
+    build: .
+    restart: unless-stopped
+    init: true
+    shm_size: 1gb
+    ports:
+      - "127.0.0.1:8920:8920"
+    environment:
+      HOST: "0.0.0.0"
+      SHELF_DB: /data/shelf.sqlite
+      SHELF_PASSWORD: "${SHELF_PASSWORD:?Set SHELF_PASSWORD in .env}"
+    volumes:
+      - library:/data
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8920/',{headers:{authorization:'Basic '+Buffer.from('admin:'+process.env.SHELF_PASSWORD).toString('base64')}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+volumes:
+  library:

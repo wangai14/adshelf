@@ -1,0 +1,10 @@
+*
+!package*.json
+!server.js
+!core.js
+!resolver.js
+!library.js
+!app.js
+!index.html
+!style.css
+!LICENSE

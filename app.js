@@ -1,0 +1,199 @@
+const $=s=>document.querySelector(s), btn=(id,fn)=>$('#'+id).onclick=async()=>{try{await fn()}catch(e){note(e.message)}},note=t=>$('#msg').textContent=t;
+async function api(path,data){
+ const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ if(!r.ok)throw Error((await r.text()).slice(0,150)||'服务器暂不可用');
+ return r
+}
+function parse(t){
+ let out=[],row=[],s='',q=false;
+ t=t.replace(/^\uFEFF/,'')+'\n';
+ for(let i=0;i<t.length;i++){
+ const c=t[i];
+ if(c==='"'){if(q&&t[i+1]==='"'){i++;s+='"'}else q=!q}
+ else if(!q&&(c===','||c==='\n')){row.push(s.replace(/\r$/,''));s='';if(c==='\n'){if(row.length>1)out.push(row);row=[]}}
+ else s+=c
+ }
+ if(q)throw Error('CSV 引号不完整');
+ const header=out.shift();
+ if(!header?.includes('广告编号')||!header.includes('Meta源地址'))throw Error('请使用 Meta HD 插件导出的文案 CSV');
+ return out.map(a=>Object.fromEntries(header.map((h,i)=>[h,a[i]||''])))
+}
+function lines(){return $('textarea').value.split(/\s+/).filter(Boolean)}
+function amount(){$('#amount').textContent=lines().length+' / 50'}
+$('textarea').oninput=amount;
+function getId(x){
+ if(/^\d{5,25}$/.test(x))return x;
+ try{const u=new URL(x);if(/(^|\.)facebook\.com$/.test(u.hostname)&&/^\/ads\/library\/?$/.test(u.pathname)){
+ let id=u.searchParams.get('id')||u.searchParams.get('ad_archive_id');if(/^\d{5,25}$/.test(id))return id}}
+ catch{}return ''
+}
+btn('paste',async()=>{$('textarea').value=await navigator.clipboard.readText();amount()});
+
+const json=async(path,data={})=>(await api(path,data)).json();
+let rows=[],visible=[],mode='all',tasks=[],busy=false,stop=false,limit=36,epoch=0;
+const selected=new Set(),checking=new Set(),backlog=[];
+const guarded=fn=>async()=>{try{await fn()}catch(e){note(e.message)}};
+async function refresh(){
+ const rev=++epoch,items=await json('list');
+ if(rev!==epoch)return;
+ rows=items;render()
+}
+async function ingest(t,target,info={}){
+ const input=[];
+ for(const a of parse(t)){
+  const id=a['广告编号'];if(!/^\d{5,25}$/.test(id)||target&&target!==id)continue;
+  let u;try{u=new URL(a['Meta源地址'])}catch{continue}
+  input.push({id,url:u.href,source:info[u.pathname]||'CSV 导入',name:a['广告主'],copy:a['主文案'],title:a['标题'],count:a['复用广告数']})
+ }
+ const keys=new Set();
+ for(let i=0;i<input.length;i+=500)for(const k of await json('save',{rows:input.slice(i,i+500)}))keys.add(k);
+ for(const k of keys)if(!checking.has(k)){checking.add(k);backlog.push(k)}
+ await refresh();
+ inspect();inspect();
+ return keys.size
+}
+let probes=0;
+async function inspect(){
+ if(probes>=2||!backlog.length)return;
+ probes++;
+ try{
+ while(backlog.length){
+ const key=backlog.shift();let meta;
+ try{meta=await json('inspect',{key})}catch{meta={unmeasured:true}}
+ checking.delete(key);
+ const item=rows.find(r=>r.key===key);if(!item)continue;
+ Object.assign(item,meta);
+ const card=document.getElementById('k'+key);
+ if(card)updateMeta(card,item);
+ stats();
+ if(+$('#quality').value||$('#sort').selectedIndex===2)render()
+ }
+ }finally{probes--}
+}
+function queue(){
+ const q=$('#queue');q.replaceChildren();
+ for(const t of tasks){
+ const line=document.createElement('div');line.className='bar task';
+ const name=document.createElement('strong');name.textContent=t.id;
+ const label=document.createElement('span');label.textContent=t.status;
+ line.append(name,label);
+ if(t.failed){const b=document.createElement('button');b.textContent='重试';b.disabled=busy;b.onclick=guarded(()=>run([t.id],true));line.append(b)}
+ q.append(line)
+ }
+}
+async function run(ids,retry=false){
+ if(busy)throw Error('请等待当前解析结束');
+ if(!ids.length||ids.length>50)throw Error('请输入 1–50 条广告详情链接或数字编号');
+ const hdOnly=$('#hd').checked;
+ if(!retry)tasks=ids.map(id=>({id,status:'等待中'}));
+ const jobs=tasks.filter(t=>ids.includes(t.id));busy=true;stop=false;
+ $('#go').textContent='停止排队';$('#import').disabled=true;
+ let pos=0,done=0;
+ async function worker(){
+ while(!stop&&pos<jobs.length){
+ const task=jobs[pos++];task.status='解析中…';task.failed=false;queue();
+ try{
+ const result=await json('resolve',{id:task.id,hdOnly});
+ const n=await ingest(result.csv,task.id,result.info);
+ if(!n)throw Error('没有有效视频');
+ task.status='已匹配 '+n+' 条'
+ }catch(e){task.failed=true;task.status=e.message}
+ done++;queue();note('本轮进度 '+done+' / '+jobs.length)
+ }}
+ try{await Promise.all([worker(),worker()])}
+ finally{
+ for(const t of jobs.slice(pos)){t.status='已停止';t.failed=true}
+ busy=false;$('#go').textContent='开始解析　→';$('#go').disabled=false;$('#import').disabled=false;
+ queue();note('本轮完成 '+done+' 条 · 成功 '+jobs.slice(0,done).filter(t=>!t.failed).length+' 条 · 可重试 '+jobs.filter(t=>t.failed).length+' 条')
+ }
+}
+btn('go',async()=>{
+ if(busy){stop=true;$('#go').disabled=true;return}
+ const list=lines(),ids=[...new Set(list.map(getId).filter(Boolean))];
+ if(list.length>50||list.some(s=>!getId(s)))throw Error('请输入 1–50 条有效广告详情链接或数字编号，搜索页不属于详情链接');
+ await run(ids)
+});
+btn('import',()=>$('[type=file]').click());
+$('[type=file]').onchange=guarded(async()=>{const el=$('[type=file]'),f=el.files[0];el.value='';if(!f)return;if(f.size>1e7)throw Error('文件超过 10 MB');note('已导入 '+await ingest(await f.text())+' 个唯一视频')});
+btn('help',()=>$('dialog').showModal());btn('close',()=>$('dialog').close());
+function stats(){
+ const values=[['唯一视频',rows.length],['关联广告',new Set(rows.flatMap(r=>Object.keys(r.ads))).size],['实测 720p+',rows.filter(r=>Math.min(r.w,r.h)>=720).length],['多广告复用',rows.filter(r=>r.count>1).length]];
+ $('#stats').innerHTML=values.map(([name,n])=>'<div>'+name+'<b>'+n+'</b></div>').join('')
+}
+function tally(){
+ $('#count').textContent='已选 '+selected.size+' / '+visible.length;
+ $('#download').disabled=!selected.size||sending;
+ $('.lower input').checked=visible.length>0&&visible.every(r=>selected.has(r.key))
+}
+function updateMeta(c,r){
+ const d=Math.min(r.w,r.h),grade=d>=2160?'4K':d>=1080?'FHD':d>=720?'HD':d?'SD':'';
+ c.querySelector('.spec').textContent=[r.w?grade+' '+r.w+'×'+r.h:checking.has(r.key)?'检测中…':'尺寸待测',r.seconds?Math.round(r.seconds)+' 秒':'',r.bytes?(r.bytes/1e6).toFixed(1)+' MB':'',r.fps?r.fps+' fps':'',r.codec,r.audio,r.seconds&&r.bytes?(8*r.bytes/r.seconds/1e6).toFixed(2)+' Mbps':''].filter(Boolean).join(' · ');
+ const a=c.querySelector('a'),v=c.querySelector('video');
+ if(r.hasCover){a.hidden=false;a.href='/cover/'+r.key;a.download=r.id+'_首帧.jpg';v.poster=a.href}
+}
+function card(r){
+ const c=document.createElement('article'),el=q=>c.querySelector(q);
+ c.id='k'+r.key;
+ c.innerHTML='<div class="bar"><input aria-label="选择素材" type="checkbox"><strong></strong><button class="star"></button></div><p></p><video controls playsinline preload="none"></video><div class="spec"></div><div class="status"></div><details><summary></summary><section></section></details><div class="bar"><button class="primary one">下载</button><a hidden>首帧</a><button class="redo">更新</button></div>';
+ el('strong').textContent=r.name||'未标注广告主';el('.star').textContent=r.fav?'★ 已收藏':'☆ 收藏';
+ el('.star').onclick=guarded(async()=>{await json('star',{key:r.key,fav:!r.fav});await refresh()});
+ el('p').textContent=r.id+' · '+r.source+(r.sent?' · 已传输':'');
+ el('input').checked=selected.has(r.key);el('input').onchange=e=>{selected[e.target.checked?'add':'delete'](r.key);tally()};
+ const v=el('video'),status=el('.status');
+ if(r.url){v.src=r.url;v.onerror=()=>status.textContent='预览失效，请点更新';v.onloadedmetadata=()=>{r.w=v.videoWidth;r.h=v.videoHeight;r.seconds=v.duration;updateMeta(c,r)}}
+ else{v.removeAttribute('controls');status.textContent='历史素材 · 更新后可播放'}
+ updateMeta(c,r);
+ el('summary').textContent='复用 '+r.count+' 条 · 查看关联编号与文案 ('+Object.keys(r.ads).length+')';
+ for(const ad of Object.values(r.ads)){
+ const div=document.createElement('div');div.innerHTML='<a target="_blank" rel="noopener"></a><p></p><button>复制文案</button>';
+ const a=div.querySelector('a');a.textContent=ad.id+' ↗';a.href='https://www.facebook.com/ads/library/?id='+ad.id;
+ const body=[ad.title,ad.copy].filter(Boolean).join('\n');div.querySelector('p').textContent=body||'暂无文案';
+ const cp=div.querySelector('button');cp.disabled=!body;cp.onclick=guarded(async()=>{await navigator.clipboard.writeText(body);cp.textContent='已复制'});
+ el('section').append(div)
+ }
+ el('.redo').onclick=guarded(()=>run([r.id]));
+ el('.one').onclick=guarded(()=>send([r]));return c
+}
+function render(){
+ const term=$('[type=search]').value.trim().toLowerCase(),sort=$('#sort').selectedIndex,min=+$('#quality').value;
+ visible=rows.filter(r=>(mode==='all'||(mode==='fav'?r.fav:mode==='sent'?r.sent:r.count>1))&&(!min||Math.min(r.w,r.h)>=min)&&(!term||JSON.stringify(r.ads).toLowerCase().includes(term))).sort((a,b)=>sort===1?b.count-a.count:sort===2?(b.w*b.h||0)-(a.w*a.h||0):b.time-a.time);
+ const keys=new Set(visible.map(r=>r.key));for(const k of selected)if(!keys.has(k))selected.delete(k);
+ $('em').textContent=visible.length;const g=$('#grid');g.replaceChildren();stats();
+ if(!visible.length)g.innerHTML=rows.length?'<div class="empty">没有符合条件的素材</div>':'<div class="empty"><strong>素材库还是空的</strong><p>粘贴一条广告链接，或导入 Meta HD 文案 CSV。</p></div>';
+ for(const r of visible.slice(0,limit))g.append(card(r));
+ if(visible.length>limit){const b=document.createElement('button');b.textContent='显示更多';b.onclick=()=>{limit+=36;render()};g.append(b)}
+ tally()
+}
+for(const id of ['all','fav','reuse','sent'])btn(id,()=>{$('#'+mode).classList.remove('on');mode=id;$('#'+id).classList.add('on');render()});
+$('#sort').onchange=$('#quality').onchange=$('[type=search]').oninput=()=>{limit=36;render()};
+$('.lower input').onchange=e=>{for(const r of visible)selected[e.target.checked?'add':'delete'](r.key);render()};
+btn('clear',async()=>{if(busy||sending)throw Error('请等待任务结束');if(confirm('将永久清空此服务器共享库中的所有广告、收藏和首帧，所有使用者都会受影响。确认清空？')){await json('clear');await refresh()}});
+const chosen=()=>visible.filter(r=>selected.has(r.key));
+btn('csv',()=>{
+ const data=selected.size?chosen():visible;if(!data.length)throw Error('暂无记录');
+ const csv=[['广告编号','广告主','标题','主文案','复用广告数','分辨率','时长秒','文件字节','广告详情链接'],...data.flatMap(r=>Object.values(r.ads).map(a=>[a.id,a.name,a.title,a.copy,r.count,r.w?r.w+'x'+r.h:'',r.seconds,r.bytes,'https://www.facebook.com/ads/library/?id='+a.id]))].map(a=>a.map(v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv'}));a.download='AdShelf.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+});
+let sending=false;
+async function send(items){
+ if(sending)throw Error('已有下载正在传输');
+ if(!items.length||items.length>50)throw Error('每次请选择 1–50 个视频');
+ const prior=items.filter(r=>r.sent).length;
+ if(prior&&!confirm('其中 '+prior+' 个视频已传输过，继续下载？'))return;
+ sending=true;tally();
+ try{
+ const stale=[...new Set(items.filter(r=>!r.url).map(r=>r.id))];
+ if(stale.length){if(busy)throw Error('请先完成当前任务');await run(stale)}
+ const {token}=await json('prepare',{keys:items.map(r=>r.key)});
+ const a=document.createElement('a');a.href='/file/'+token;a.download='';a.click();
+ note('已提交下载，请在浏览器下载栏查看进度。');
+ for(let i=0;i<320;i++){
+ await new Promise(r=>setTimeout(r,1000));const {state}=await json('progress',{token});
+ if(state==='sent'){note('服务器已传输 '+items.length+' 个视频，请在下载栏确认保存。');await refresh();return}
+ if(['failed','expired'].includes(state))throw Error('传输中断或链接已失效，请更新素材后重试')
+ if(i===15&&state==='ready')throw Error('下载未开始，请检查浏览器下载设置')
+ }
+ }finally{sending=false;tally()}
+}
+btn('download',()=>send(chosen()));
+refresh().catch(e=>note(e.message));
