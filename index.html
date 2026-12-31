@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="adshelf" content="1"><meta name="referrer" content="no-referrer"><title>AdShelf · 视频素材库</title><link rel="stylesheet" href="style.css">
-<header><nav><b><i>▶</i> AdShelf</b><span>视频素材库</span><button id="sites">支持平台</button><button id="help">使用指南</button></nav></header>
+<header><nav><b><i>▶</i> AdShelf</b><span>视频素材库</span><button id="storage">存储管理</button><button id="sites">支持平台</button><button id="help">使用指南</button></nav></header>
 <main><div class="switch"><button id="quick" aria-pressed="false">快速下载</button><button id="pro" aria-pressed="true">专业素材库</button></div><section class="hero">
-<small>ADSHELF　/　多平台测试版　v1.2</small><h1>一个入口，整理多平台视频</h1><p>直接粘贴分享文案或多个视频链接，自动提取并去重。FB 广告编号请单独一行。</p>
+<small>ADSHELF　/　多平台测试版　v1.3</small><h1>一个入口，整理多平台视频</h1><p>直接粘贴分享文案或多个视频链接，自动提取并去重。FB 广告编号请单独一行。</p>
 <div class="box"><textarea rows="3" aria-label="视频或广告链接" placeholder="粘贴 Instagram Reel、TikTok、YouTube Shorts 或 Facebook 广告链接…"></textarea><div class="bar"><button id="paste">▣　粘贴</button><span id="amount">0 / 50</span><button class="primary" id="go">开始解析　→</button></div></div>
 <div class="bar"><label><input type="checkbox" id="hd"> FB 仅 HD 源</label><select id="minimum" aria-label="普通视频最低画质"><option value="0">普通视频 · 自动优选</option><option value="720">普通视频 ≥ 720p</option><option value="1080">普通视频 ≥ 1080p</option><option value="1440">普通视频 ≥ 1440p</option><option value="2160">普通视频 ≥ 2160p</option></select><button id="import">导入 FB 清单</button><input type="file" accept=".csv" hidden></div>
 <div id="detected"></div><svg viewBox="0 0 360 300" aria-hidden="true">
@@ -15,4 +15,21 @@
 <div class="bar filters"><button class="on" id="all">全部</button><button id="fav">☆ 收藏</button><button id="reuse">多广告复用</button><button id="sent">已传输</button><select id="platform" aria-label="平台"><option value="">全部平台</option></select><select id="quality" aria-label="最低画质"><option value="0">所有画质</option><option value="720">720p 以上</option><option value="1080">1080p 以上</option></select><input type="search" placeholder="搜索编号、作者、文案"><select id="sort" aria-label="排序"><option>最近导入</option><option>复用数优先</option><option>分辨率优先</option></select></div>
 <div class="bar lower"><label><input type="checkbox"> 全选当前结果</label><span id="count"></span><button id="clear">清空共享库</button></div>
 <div id="grid"></div><footer>AdShelf　/　单一共享库 · 关联按视频路径去重，复用数取已关联编号数和导入值中的较大者。已传输表示服务器发送完成。</footer></main>
-<dialog><button id="close">关闭 ×</button><h2>网页使用指南</h2><p>粘贴完整视频详情链接或 FB 广告编号。普通视频解析会下载到服务器并临时缓存约 30 分钟，单条限 250 MiB、30 分钟，无音轨会标注。普通视频按实测短边筛选，不放大画面；FB 仅 HD 源按源标签筛选。请只处理有保存权的公开作品。服务器使用独立浏览器打开公开广告，不读取你的 Facebook 登录信息。</p><p>默认优先 HD，缺失时尝试 SD 或画质待测的视频。HD 源不保证实际分辨率。选择视频后，单条下载 MP4，多条打包 ZIP。每批最多 50 条。仅保存获准使用的素材。</p><p>登录限制、广告过期或没有匹配视频时可能失败。可导入 Meta HD 的文案 CSV，下载时视频地址会发送到本站服务器。广告文案、编号、首帧和收藏保存在服务器，所有有权访问本站的人共享。临时链接过期后可按编号更新。</p></dialog><dialog id="catalog"><button id="dismiss">关闭 ×</button><h2>平台与链接格式</h2><p>FB 广告库已实测。其余为测试接入，识别链接不保证能下载。支持尝试展开 vm.tiktok.com、vt.tiktok.com、v.douyin.com、xhslink.com、b23.tv 和 pin.it 短链；失败时请粘贴详情页网址，不支持直播、私密内容或受保护的媒体。</p><div id="examples"></div></dialog><script src="platforms.js"></script><script src="app.js"></script></html>
+<dialog><button id="close">关闭 ×</button><h2>网页使用指南</h2><p>粘贴完整视频详情链接或 FB 广告编号。普通视频解析会下载到服务器并临时缓存约 30 分钟，单条限 250 MiB、30 分钟，无音轨会标注。普通视频按实测短边筛选，不放大画面；FB 仅 HD 源按源标签筛选。请只处理有保存权的公开作品。服务器使用独立浏览器打开公开广告，不读取你的 Facebook 登录信息。</p><p>默认优先 HD，缺失时尝试 SD 或画质待测的视频。HD 源不保证实际分辨率。选择视频后，单条下载 MP4，多条打包 ZIP。每批最多 50 条。仅保存获准使用的素材。</p><p>登录限制、广告过期或没有匹配视频时可能失败。可导入 Meta HD 的文案 CSV，下载时视频地址会发送到本站服务器。广告文案、编号、首帧和收藏保存在服务器，所有有权访问本站的人共享。临时链接过期后可按编号更新。</p></dialog><dialog id="catalog"><button id="dismiss">关闭 ×</button><h2>平台与链接格式</h2><p>FB 广告库已实测。其余为测试接入，识别链接不保证能下载。支持尝试展开 vm.tiktok.com、vt.tiktok.com、v.douyin.com、xhslink.com、b23.tv 和 pin.it 短链；失败时请粘贴详情页网址，不支持直播、私密内容或受保护的媒体。</p><div id="examples"></div></dialog><dialog id="space" aria-labelledby="spaceTitle">
+<div class="bar"><h2 id="spaceTitle">存储管理</h2><button id="spaceRefresh">刷新</button><button id="spaceClose" aria-label="关闭存储管理">×</button></div>
+<section class="usage">
+<div class="bar">视频缓存 <span id="spaceCount"></span></div>
+<div class="size"><strong id="spaceUsed">—</strong> / <span id="spaceLimit">—</span></div>
+<progress id="spaceMeter" aria-label="视频缓存使用比例" value="0" max="1"></progress>
+<div id="spaceDetail"></div>
+</section>
+<dl id="disk">
+<dt>数据库（含封面）</dt><dd id="dbSize">—</dd>
+<dt>其中：封面图片</dt><dd id="coverSize">—</dd>
+<dt>素材记录</dt><dd id="recordCount">—</dd>
+</dl>
+<p>这里只统计当前服务已缓存的视频和素材数据库，不含下载中的临时文件、FB 外部链接和电脑下载目录。缓存约 30 分钟后自动清理。</p>
+<p>清理会影响共享库的预览，之后可重新解析。保留文案、收藏、封面和下载记录，跳过正在传输和等待下载的文件。</p>
+<div id="spaceNote" role="status"></div>
+<div class="bar actions"><button id="expired" disabled>清理过期缓存</button><button class="primary" id="idle" disabled>清理全部闲置缓存</button></div>
+</dialog><script src="platforms.js"></script><script src="app.js"></script></html>

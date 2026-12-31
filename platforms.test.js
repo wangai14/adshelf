@@ -67,6 +67,31 @@ async function test(){
  assert.equal(await t.locator('article').count(),1);
  assert.ok(await t.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
  await t.click('#pro');assert.equal(await t.locator('article').count(),2);
+ const lib=require('./library');
+ const before=lib.act('/storage',{});
+ assert.equal(before.count,2);
+ assert.ok(before.bytes>0&&before.database>=before.covers&&before.covers>0);
+ assert.throws(()=>lib.act('/purge',{}));
+ const saved=lib.act('/list',{})[0];
+ lib.act('/star',{key:saved.key,fav:true});
+ const ticket=lib.act('/prepare',{keys:[saved.key]});
+ const partial=lib.act('/purge',{scope:'idle'});
+ assert.equal(partial.result.skipped,1);
+ assert.equal(partial.count,1);
+ lib.tickets.delete(ticket.token);
+ assert.equal(lib.act('/purge',{scope:'expired'}).result.removed,0);
+ await t.click('#storage');
+ await t.waitForSelector('#idle:enabled');
+ assert.match(await t.innerText('#spaceCount'),/1 \/ 50/);
+ await t.setViewportSize({width:375,height:800});
+ assert.ok(await t.evaluate(()=>document.querySelector('#space').scrollWidth<=document.querySelector('#space').clientWidth));
+ t.once('dialog',d=>d.accept());
+ await t.click('#idle');
+ await t.waitForFunction(()=>document.querySelector('#spaceNote').textContent.includes('已清理 1 条'));
+ const after=lib.act('/storage',{});
+ assert.equal(after.bytes,0);assert.equal(after.records,2);assert.equal(after.covers,before.covers);
+ assert.ok(lib.act('/list',{}).some(r=>r.key===saved.key&&r.fav&&!r.url));
+ await t.click('#spaceClose');
  assert.deepEqual(errors,[]);
  console.log('PASS: 13 routes, invalid links, mixed queue, distinct IDs, filtering, FFprobe, preview range, ZIP and responsive layout')
  }finally{await b.close();server.close();media.sweep(true)}

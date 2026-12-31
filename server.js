@@ -62,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
  catch{t.state='failed';if(res.headersSent)res.destroy();else{res.writeHead(422);res.end()}}
  finally{jobs--;t.rows=[];t.until=Date.now()+300000}return
  }
- if(req.method!=='POST'||!['/expand','/video','/resolve','/download','/save','/list','/star','/inspect','/clear','/prepare','/progress'].includes(path)||req.headers['content-type']!=='application/json'||req.headers['sec-fetch-site']==='cross-site'){res.writeHead(404);return res.end()}
+ if(req.method!=='POST'||!['/storage','/purge','/expand','/video','/resolve','/download','/save','/list','/star','/inspect','/clear','/prepare','/progress'].includes(path)||req.headers['content-type']!=='application/json'||req.headers['sec-fetch-site']==='cross-site'){res.writeHead(404);return res.end()}
  const heavy=["/expand","/video","/resolve","/download","/inspect"].includes(path);
  if(heavy&&active>=4){res.writeHead(429);return res.end('服务器忙，请稍后再试')}
  if(heavy)active++;

@@ -15,6 +15,17 @@ function storeVideo({row,jpg}){
  return {key:k}
 }
 const live=new Map(),tickets=new Map();
+media.protect(key=>{
+ for(const t of tickets.values()){
+  if((t.state==='sending'||(t.state==='ready'&&t.until>Date.now()))&&t.rows.some(r=>r.key===key))return true
+ }
+ return false
+});
+function storage(){
+ const stats=db.prepare('SELECT count(*) AS records,coalesce(sum(length(cover)),0) AS covers FROM media').get();
+ const {bytes}=db.prepare('SELECT page_count * page_size AS bytes FROM pragma_page_count, pragma_page_size').get();
+ return {...media.storage(),...stats,database:bytes}
+}
 const key=url=>createHash('sha256').update(new URL(url).pathname).digest('hex');
 const clip=(s,n=200)=>typeof s==='string'?s.slice(0,n):'';
 function save(rows){
@@ -71,6 +82,12 @@ async function inspect(k){
 }
 function cover(k){return db.prepare('SELECT cover FROM media WHERE k=?').get(k)?.cover}
 function act(path,body){
+ if(path==='/storage')return storage();
+ if(path==='/purge'){
+  if(!['expired','idle'].includes(body.scope))throw Error('请选择清理范围');
+  const result=media.sweep(body.scope==='idle');
+  return {...storage(),result}
+ }
  if(path==='/save')return save(body.rows);
  if(path==='/list')return list();
  if(path==='/inspect')return inspect(body.key);

@@ -260,3 +260,43 @@ async function send(items){
 }
 btn('download',()=>send(chosen()));
 refresh().catch(e=>note(e.message));
+function sizeText(n){
+ if(n<1024)return n+' B';
+ const i=Math.min(3,Math.floor(Math.log2(n)/10));
+ return (n/1024**i).toFixed(i===3?2:1)+' '+['B','KiB','MiB','GiB'][i]
+}
+const panel=$('#space');
+let updating=false;
+async function spaceUpdate(scope){
+ if(updating)return;
+ if(scope==='idle'&&!confirm('清理当前服务的全部闲置视频缓存？所有用户都需要重新获取这些视频才能预览。素材记录和已下载文件会保留。'))return;
+ updating=true;
+ $('#spaceRefresh').disabled=$('#idle').disabled=$('#expired').disabled=true;
+ const status=$('#spaceNote');
+ if(scope)status.textContent='正在清理…';
+ try{
+  const s=scope?await json('purge',{scope}):await json('storage');
+  $('#spaceCount').textContent=s.count+' / 50 条';
+  $('#spaceUsed').textContent=sizeText(s.bytes);
+  $('#spaceLimit').textContent=sizeText(s.capacity);
+  $('#spaceMeter').value=s.bytes/s.capacity;
+  $('#spaceDetail').textContent='占用 '+(100*s.bytes/s.capacity).toFixed(1)+'% · 使用中 '+s.locked+' · 已过期 '+s.expired+' · 处理中 '+s.pending;
+  $('#dbSize').textContent=sizeText(s.database);
+  $('#coverSize').textContent=sizeText(s.covers);
+  $('#recordCount').textContent=s.records+' 条';
+  $('#expired').disabled=!s.expired;
+  $('#idle').disabled=s.count<=s.locked;
+  if(s.result){
+   const r=s.result;
+   status.textContent='已清理 '+r.removed+' 条，释放 '+sizeText(r.freed)+(r.skipped?'，跳过 '+r.skipped+' 条使用中的视频':'')+(r.failed?'，'+r.failed+' 条清理失败，请稍后再试':'')+'。';
+   if(r.removed)await refresh()
+  }
+ }catch(e){status.textContent=e.message}
+ finally{updating=false;$('#spaceRefresh').disabled=false}
+}
+btn('storage',()=>{$('#spaceNote').textContent='';panel.showModal();return spaceUpdate()});
+btn('spaceClose',()=>panel.close());
+btn('spaceRefresh',()=>spaceUpdate());
+btn('expired',()=>spaceUpdate('expired'));
+btn('idle',()=>spaceUpdate('idle'));
+setInterval(()=>{if(panel.open)spaceUpdate()},10000);

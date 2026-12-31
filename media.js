@@ -8,13 +8,27 @@ const keyFor=x=>crypto.createHash('sha256').update(x.platform+':'+x.id).digest('
 function remove(dir){
  if(path.dirname(dir)===base&&/^job-[\w-]+$/.test(path.basename(dir)))fs.rmSync(dir,{recursive:true,force:true,maxRetries:1})
 }
-function sweep(all=false){
- for(const [key,r] of cache)if(all||r.expires<Date.now()){
- try{remove(r.dir);cache.delete(key)}catch{}
- }}
+const capacity=1500*1024**2;
+let reserved=()=>false;
+function protect(fn){reserved=fn}
+function locked(key,r){return !!r.readers||reserved(key)}
+function storage(){
+ const rows=[...cache.entries()];
+ return {capacity,pending:pending.size,count:rows.length,bytes:rows.reduce((sum,[,r])=>sum+r.bytes,0),
+  locked:rows.filter(([k,r])=>locked(k,r)).length,
+  expired:rows.filter(([k,r])=>!locked(k,r)&&r.expires<=Date.now()).length}
+}
+function sweep(all=false,force=false){
+ const result={removed:0,freed:0,failed:0,skipped:0};
+ for(const [key,r] of cache)if(all||r.expires<=Date.now()){
+  if(!force&&locked(key,r)){result.skipped++;continue}
+  try{remove(r.dir);cache.delete(key);result.removed++;result.freed+=r.bytes}catch{result.failed++}
+ }
+ return result
+}
 setInterval(sweep,60000).unref();
-process.on('exit',()=>{sweep(true);try{fs.rmdirSync(base)}catch{}});
-function lookup(key){const r=cache.get(key);return r&&r.expires>Date.now()?r:null}
+process.on('exit',()=>{sweep(true,true);try{fs.rmdirSync(base)}catch{}});
+function lookup(key){const r=cache.get(key);return r&&(r.expires>Date.now()||reserved(key))?r:null}
 async function expand(input,request=fetch){
  const {short}=require('./platforms');
  let x=short(input);
@@ -35,7 +49,8 @@ async function expand(input,request=fetch){
 }
 async function load(x,key){
  sweep();
- if(cache.size+pending.size>=50||[...cache.values()].reduce((a,r)=>a+r.bytes,0)>1500*1024**2)throw Error('临时缓存已满，请稍后再试');
+ if(cache.has(key))throw Error('缓存正被使用，请稍后再试');
+ if(cache.size+pending.size>=50||storage().bytes>=capacity)throw Error('临时缓存已满，请打开存储管理清理闲置缓存');
  const dir=fs.mkdtempSync(path.join(base,'job-'));
  const file=path.join(dir,'clip.mp4');
  try{
@@ -57,6 +72,7 @@ async function load(x,key){
  const data=JSON.parse(stdout.trim().split('\n').at(-1)),[n,d]=v.avg_frame_rate.split('/').map(Number);
  const jpg=await exec('ffmpeg',['-v','error','-protocol_whitelist','file,pipe','-f','mov','-i',file,'-frames:v','1','-vf','scale=min(900\\,iw):-2','-f','image2pipe','-c:v','mjpeg','pipe:1'],{encoding:'buffer',timeout:10000,maxBuffer:3000000,windowsHide:true}).then(r=>r.stdout).catch(()=>null);
  const row={key,id:x.platform+'_'+x.id,platform:x.platform,original:x.url,source:names[x.platform],title:String(data.title||'').slice(0,800),name:String(data.uploader||data.channel||names[x.platform]).slice(0,200),copy:String(data.description||'').slice(0,16000),w:v.width,h:v.height,codec:v.codec_name,audio:a?.codec_name||'无音轨',bytes,seconds:+info.format.duration||0,fps:d?+(n/d).toFixed(2):0};
+ if(storage().bytes+bytes>capacity)throw Error('缓存剩余空间不足，请打开存储管理清理闲置缓存');
  cache.set(key,{row,jpg,dir,file,bytes,expires:Date.now()+1800000});
  return {row,jpg}
  }catch(e){
@@ -85,6 +101,7 @@ function preview(k,req,res){
  if(start>end||!Number.isSafeInteger(start)){res.writeHead(416);return res.end()}
  if(m)res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+hit.bytes);
  res.writeHead(m?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes'});
- require('node:stream').pipeline(fs.createReadStream(hit.file,{start,end}),res,()=>{})
+ hit.readers=(hit.readers||0)+1;
+ require('node:stream').pipeline(fs.createReadStream(hit.file,{start,end}),res,()=>{hit.readers--})
 }
-module.exports={expand,acquire,lookup,preview,sweep,keyFor};
+module.exports={protect,storage,expand,acquire,lookup,preview,sweep,keyFor};
