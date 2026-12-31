@@ -56,20 +56,26 @@ const server=http.createServer(async(req,res)=>{
  const t=lib.tickets.get(path.slice(6));
  if(!t||t.state!=='ready'||t.until<Date.now()){res.writeHead(410);return res.end()}
  if(jobs>=2){t.state='failed';res.writeHead(429);return res.end()}
- t.state='sending';jobs++;
+ t.state='sending';jobs++;t.started=Date.now();t.bytes=0;
+ const write=res.write.bind(res);res.write=(chunk,...args)=>{t.bytes+=chunk.length;return write(chunk,...args)};
  try{await download(t.rows,res,true);lib.sent(t.rows);t.state='sent'}
  catch{t.state='failed';if(res.headersSent)res.destroy();else{res.writeHead(422);res.end()}}
  finally{jobs--;t.rows=[];t.until=Date.now()+300000}return
  }
- if(req.method!=='POST'||!['/video','/resolve','/download','/save','/list','/star','/inspect','/clear','/prepare','/progress'].includes(path)||req.headers['content-type']!=='application/json'||req.headers['sec-fetch-site']==='cross-site'){res.writeHead(404);return res.end()}
- const heavy=["/video","/resolve","/download","/inspect"].includes(path);
+ if(req.method!=='POST'||!['/expand','/video','/resolve','/download','/save','/list','/star','/inspect','/clear','/prepare','/progress'].includes(path)||req.headers['content-type']!=='application/json'||req.headers['sec-fetch-site']==='cross-site'){res.writeHead(404);return res.end()}
+ const heavy=["/expand","/video","/resolve","/download","/inspect"].includes(path);
  if(heavy&&active>=4){res.writeHead(429);return res.end('服务器忙，请稍后再试')}
  if(heavy)active++;
  try{
  let buf='';req.setEncoding('utf8');for await(const part of req){buf+=part;if(buf.length>12000000)throw Error('提交内容过大')}
  const body=JSON.parse(buf);
- if(path==='/video'){
-  const value=await media.acquire(body.url,body.hdOnly===true);
+ if(path==='/expand'){
+  const url=await media.expand(body.url);
+  res.setHeader('Content-Type','application/json');
+  res.end(JSON.stringify({url}))
+ }
+ else if(path==='/video'){
+  const value=await media.acquire(body.url,body.minQuality||body.hdOnly===true);
   res.setHeader('Content-Type','application/json;charset=utf-8');
   res.end(JSON.stringify(lib.storeVideo(value)))
  }

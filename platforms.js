@@ -31,6 +31,30 @@
   if(h==='reddit.com'&&(m=p.match(/^\/r\/(\w+)\/comments\/([a-z0-9]+)(?:\/[\w-]+)?$/)))return item('reddit',m[2],'www.reddit.com/r/'+m[1]+'/comments/'+m[2]+'/');
   return null
  }
- const api={names,detect};
+ const shortHosts=new Map([['vm.tiktok.com','tiktok'],['vt.tiktok.com','tiktok'],['v.douyin.com','douyin'],['b23.tv','bilibili'],['xhslink.com','xiaohongshu'],['pin.it','pinterest']]);
+ function short(s){
+  if(typeof s!=='string'||s.length>2048)return null;
+  try{
+   const u=new URL(s),platform=shortHosts.get(u.hostname);
+   if(!platform||u.protocol!=='https:'||u.port||u.username||u.password||!/^\/(?:a\/)?[\w-]{3,96}\/?$/.test(u.pathname))return null;
+   return {platform,url:u.origin+u.pathname,id:u.pathname.split('/').filter(Boolean).pop()}
+  }catch{return null}
+ }
+ function collect(text){
+  const out=[],seen=new Set();let duplicates=0;
+  const sharing=/https?:\/\//i.test(text);
+  for(const line of text.split(/\r?\n/)){
+   const links=line.match(/https?:\/\/[^\s<>"'，。！？、；（）【】「」\u4e00-\u9fff]+/gi);
+   if(sharing&&!links&&!/^\s*\d{5,25}(?:\s+\d{5,25})*\s*$/.test(line))continue;
+   for(const token of links||line.trim().split(/\s+/)){
+    if(!token)continue;
+    const raw=token.replace(/[.,;!?)\]}]+$/,''),x=detect(raw),k=x?x.platform+':'+x.id:short(raw)?.url||raw;
+    if(seen.has(k)){duplicates++;continue}
+    seen.add(k);out.push(raw)
+   }
+  }
+  return {out,duplicates}
+ }
+ const api={names,detect,short,collect};
  if(typeof module!=='undefined')module.exports=api;else root.Sites=api;
 })(globalThis);

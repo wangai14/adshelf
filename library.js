@@ -38,7 +38,7 @@ function save(rows){
 function list(){
  return db.prepare('SELECT k,data,updated,fav,sent,cover IS NOT NULL AS hasCover FROM media ORDER BY updated DESC LIMIT 3000').all().map(x=>{
  const r=JSON.parse(x.data),v=live.get(x.k);
- return {...r,...r.ads[r.id],time:x.updated,fav:!!x.fav,sent:x.sent,hasCover:x.hasCover,count:Math.max(r.reported,Object.keys(r.ads).length),url:r.platform?(media.lookup(x.k)?'/preview/'+x.k:null):(v?.until>Date.now()?v.url:null)}
+ return {...r,...r.ads[r.id],time:x.updated,fav:!!x.fav,sent:x.sent,hasCover:x.hasCover,count:Math.max(r.reported,Object.keys(r.ads).length),expires:r.platform?media.lookup(x.k)?.expires:v?.until,url:r.platform?(media.lookup(x.k)?'/preview/'+x.k:null):(v?.until>Date.now()?v.url:null)}
  })
 }
 function command(program,args,bytes){
@@ -82,10 +82,13 @@ function act(path,body){
  const rows=list().filter(r=>keys.has(r.key));
  if(rows.length!==keys.size||rows.some(r=>!r.url))throw Error('所选视频需重新解析');
  const token=randomUUID();
- tickets.set(token,{rows:rows.map(({key,id,url,count})=>({key,id,url,count})),state:'ready',until:Date.now()+300000});
+ tickets.set(token,{total:rows.every(r=>r.bytes)?rows.reduce((s,r)=>s+r.bytes,0):0,rows:rows.map(({key,id,url,count})=>({key,id,url,count})),state:'ready',until:Date.now()+300000});
  return {token}
  }
- if(path==='/progress')return {state:tickets.get(body.token)?.state||'expired'};
+ if(path==='/progress'){
+ const t=tickets.get(body.token);
+ return {state:t?.state||'expired',bytes:t?.bytes||0,total:t?.total||0,elapsed:t?.started?Date.now()-t.started:0}
+ }
 }
 function sent(rows){for(const r of rows)db.prepare('UPDATE media SET sent=? WHERE k=?').run(Date.now(),r.key)}
 setInterval(()=>{for(const m of [live,tickets])for(const [k,v] of m)if(v.until<Date.now()&&v.state!=='sending')m.delete(k)},60000).unref();

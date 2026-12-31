@@ -10,18 +10,28 @@ assert.equal(detect('https://www.youtube.com/shorts/abc12345678?si=param').url,'
 const cp=require('node:child_process'),{promisify}=require('node:util'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright-core');
 const mp4=cp.execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','color=c=blue:s=320x240:d=1','-f','lavfi','-i','anullsrc=d=1','-c:a','aac','-c:v','libx264','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
+const silent=cp.execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','color=c=red:s=320x240:d=1','-an','-c:v','libx264','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
 const old=cp.execFile,normal=promisify(old);
 function stub(...args){return old(...args)}
 stub[promisify.custom]=async(bin,args,opts)=>{
  if(bin==='ffprobe'||bin==='ffmpeg')return normal(bin,args,opts);
  assert.match(args.at(-1),/^https:\/\/(www\.instagram\.com|vimeo\.com)\//);
- fs.writeFileSync(path.join(opts.cwd,'clip.mp4'),mp4);
+ fs.writeFileSync(path.join(opts.cwd,'clip.mp4'),args.at(-1).includes('instagram.com')?silent:mp4);
  return {stdout:JSON.stringify({title:'Demo',uploader:'Test'})}
 };
 cp.execFile=stub;
 const {server}=require('./server'),media=require('./media');
 cp.execFile=old;
 async function test(){
+ const {short,collect}=require('./platforms');
+ assert.equal(short('https://v.douyin.com.evil.org/abc'),null);
+ assert.equal(short('https://vm.tiktok.com/abc?x=1').url,'https://vm.tiktok.com/abc');
+ assert.equal(collect('分享：https://vimeo.com/123456，看看！\nhttps://vimeo.com/123456?a=1').duplicates,1);
+ const link='https://v.douyin.com/xyz/';
+ const redirect=location=>async()=>new Response(null,{status:302,headers:{location}});
+ assert.equal(await media.expand(link,redirect('https://www.douyin.com/video/123456?utm=abc')),'https://www.douyin.com/video/123456');
+ await assert.rejects(media.expand(link,redirect('http://127.0.0.1/')),/未展开/);
+ await assert.rejects(media.expand(link,redirect('https://vimeo.com/123456')),/未展开/);
  const b=await chromium.launch(process.platform==='win32'?{channel:'chrome'}:{chromiumSandbox:true});
  try{
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
@@ -32,6 +42,7 @@ async function test(){
  await t.fill('textarea','https://vimeo.com/123456\nhttps://www.instagram.com/reel/123456/\nhttps://vimeo.com/123456?utm=test');
  await t.click('#go');await t.locator('article').nth(1).waitFor();
  assert.equal(await t.locator('article').count(),2);
+ assert.match(await t.innerText('#grid'),/无音轨/);
  await t.selectOption('#platform','vimeo');assert.equal(await t.locator('article').count(),1);
  assert.match(await t.innerText('.spec'),/320×240/);
  const url=await t.locator('article video').getAttribute('src');
@@ -42,6 +53,20 @@ async function test(){
  for(const width of [375,1280]){
  await t.setViewportSize({width,height:840});assert.ok(await t.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
  }
+ await t.click('#quick');
+ await t.selectOption('#minimum','1080');
+ await t.fill('textarea','分享视频：https://vimeo.com/123456，点击查看！');
+ await t.click('#go');await t.waitForSelector('#retry:enabled');
+ assert.match(await t.innerText('#queue'),/240px/);
+ assert.equal(await t.locator('article').count(),0);
+ await t.selectOption('#minimum','0');
+ let calls=0;
+ await t.route('**/video',r=>++calls===1?r.fulfill({status:429,body:'服务器忙'}):r.continue());
+ await t.click('#retry');await t.waitForSelector('article');
+ assert.equal(calls,2);
+ assert.equal(await t.locator('article').count(),1);
+ assert.ok(await t.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+ await t.click('#pro');assert.equal(await t.locator('article').count(),2);
  assert.deepEqual(errors,[]);
  console.log('PASS: 13 routes, invalid links, mixed queue, distinct IDs, filtering, FFprobe, preview range, ZIP and responsive layout')
  }finally{await b.close();server.close();media.sweep(true)}
