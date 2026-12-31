@@ -1,0 +1,49 @@
+process.env.SHELF_DB=':memory:';
+const {detect,names}=require('./platforms'),assert=require('node:assert/strict');
+const examples=['facebook.com/ads/library/?id=123456','facebook.com/reel/123456','www.instagram.com/reel/Ab_cd/','www.tiktok.com/@example/video/123456','youtu.be/abc12345678','pinterest.com/pin/123456','x.com/example/status/123456','vimeo.com/123456','www.bilibili.com/video/BV123abc','www.douyin.com/video/123456','www.xiaohongshu.com/explore/abcdefabcdefabcdefabcdef','weibo.com/123456/abc','reddit.com/r/example/comments/abcd/test'];
+for(const [i,name] of Object.keys(names).entries()){
+ const t=detect('https://'+examples[i]+'#ignored');
+ assert.equal(t.platform,name);assert.deepEqual(detect(t.url),t)
+}
+for(const u of ['file:///etc/hosts','https://127.0.0.1/123456','https://vimeo.com.evil.test/123','https://vimeo.com:8080/123','https://user@vimeo.com/123','https://youtube.com/playlist?list=id','https://instagram.com/explore','https://www.facebook.com/ads/library/?q=abc'])assert.equal(detect(u),null);
+assert.equal(detect('https://www.youtube.com/shorts/abc12345678?si=param').url,'https://www.youtube.com/watch?v=abc12345678');
+const cp=require('node:child_process'),{promisify}=require('node:util'),fs=require('node:fs'),path=require('node:path');
+const {chromium}=require('playwright-core');
+const mp4=cp.execFileSync('ffmpeg',['-loglevel','error','-f','lavfi','-i','color=c=blue:s=320x240:d=1','-f','lavfi','-i','anullsrc=d=1','-c:a','aac','-c:v','libx264','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
+const old=cp.execFile,normal=promisify(old);
+function stub(...args){return old(...args)}
+stub[promisify.custom]=async(bin,args,opts)=>{
+ if(bin==='ffprobe'||bin==='ffmpeg')return normal(bin,args,opts);
+ assert.match(args.at(-1),/^https:\/\/(www\.instagram\.com|vimeo\.com)\//);
+ fs.writeFileSync(path.join(opts.cwd,'clip.mp4'),mp4);
+ return {stdout:JSON.stringify({title:'Demo',uploader:'Test'})}
+};
+cp.execFile=stub;
+const {server}=require('./server'),media=require('./media');
+cp.execFile=old;
+async function test(){
+ const b=await chromium.launch(process.platform==='win32'?{channel:'chrome'}:{chromiumSandbox:true});
+ try{
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));
+ const base='http://127.0.0.1:'+server.address().port,t=await b.newPage();
+ t.setDefaultTimeout(12000);
+ const errors=[];t.on('pageerror',e=>errors.push(e.message));
+ await t.goto(base);await t.click('#sites');assert.equal(await t.locator('#examples strong').count(),13);await t.click('#dismiss');
+ await t.fill('textarea','https://vimeo.com/123456\nhttps://www.instagram.com/reel/123456/\nhttps://vimeo.com/123456?utm=test');
+ await t.click('#go');await t.locator('article').nth(1).waitFor();
+ assert.equal(await t.locator('article').count(),2);
+ await t.selectOption('#platform','vimeo');assert.equal(await t.locator('article').count(),1);
+ assert.match(await t.innerText('.spec'),/320×240/);
+ const url=await t.locator('article video').getAttribute('src');
+ const range=await fetch(base+url,{headers:{range:'bytes=0-99'}});assert.equal(range.status,206);assert.equal((await range.arrayBuffer()).byteLength,100);
+ await t.selectOption('#platform','');await t.check('.lower input');
+ const [dl]=await Promise.all([t.waitForEvent('download'),t.click('#download')]);
+ const zip=fs.readFileSync(await dl.path());assert.equal(zip.readUInt16LE(zip.length-12),2);
+ for(const width of [375,1280]){
+ await t.setViewportSize({width,height:840});assert.ok(await t.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+ }
+ assert.deepEqual(errors,[]);
+ console.log('PASS: 13 routes, invalid links, mixed queue, distinct IDs, filtering, FFprobe, preview range, ZIP and responsive layout')
+ }finally{await b.close();server.close();media.sweep(true)}
+}
+test().catch(e=>{console.error(e);process.exitCode=1});

@@ -18,15 +18,25 @@ function parse(t){
  if(!header?.includes('广告编号')||!header.includes('Meta源地址'))throw Error('请使用 Meta HD 插件导出的文案 CSV');
  return out.map(a=>Object.fromEntries(header.map((h,i)=>[h,a[i]||''])))
 }
-function lines(){return $('textarea').value.split(/\s+/).filter(Boolean)}
-function amount(){$('#amount').textContent=lines().length+' / 50'}
-$('textarea').oninput=amount;
-function getId(x){
- if(/^\d{5,25}$/.test(x))return x;
- try{const u=new URL(x);if(/(^|\.)facebook\.com$/.test(u.hostname)&&/^\/ads\/library\/?$/.test(u.pathname)){
- let id=u.searchParams.get('id')||u.searchParams.get('ad_archive_id');if(/^\d{5,25}$/.test(id))return id}}
- catch{}return ''
+function lines(){return $('textarea').value.trim().split(/\s+/).filter(Boolean)}
+const taskLabel=x=>Sites.names[x.platform]+' · '+x.id;
+function amount(){
+ const input=lines(),counts=new Map();
+ for(const x of input){
+  const t=Sites.detect(x),name=t?Sites.names[t.platform]:'未识别';
+  counts.set(name,(counts.get(name)||0)+1)
+ }
+ $('#amount').textContent=input.length+' / 50';
+ $('#detected').textContent=[...counts].map(([k,v])=>k+' × '+v).join('　')
 }
+$('textarea').oninput=amount;
+function getId(x){const t=Sites.detect(x);return t?t.platform==='ads'?t.id:t.url:''}
+const formats={ads:'广告编号或 /ads/library/?id=…',facebook:'/reel/… 或 /watch/?v=…',instagram:'/reel/… 或 /p/…',tiktok:'/@作者/video/…',youtube:'/watch?v=… 或 /shorts/…',pinterest:'/pin/…',twitter:'/作者/status/…',vimeo:'/视频编号',bilibili:'/video/BV…',douyin:'/video/…',xiaohongshu:'/explore/…',weibo:'/用户编号/帖子编号',reddit:'/r/社区/comments/…'};
+for(const [id,name] of Object.entries(Sites.names)){
+ $('#platform').add(new Option(name,id));
+ const line=document.createElement('div');line.innerHTML='<strong></strong><span></span>';line.firstChild.textContent=name;line.lastChild.textContent=formats[id];$('#examples').append(line)
+}
+btn('sites',()=>$('#catalog').showModal());btn('dismiss',()=>$('#catalog').close());
 btn('paste',async()=>{$('textarea').value=await navigator.clipboard.readText();amount()});
 
 const json=async(path,data={})=>(await api(path,data)).json();
@@ -74,7 +84,7 @@ function queue(){
  const q=$('#queue');q.replaceChildren();
  for(const t of tasks){
  const line=document.createElement('div');line.className='bar task';
- const name=document.createElement('strong');name.textContent=t.id;
+ const name=document.createElement('strong');name.textContent=taskLabel(Sites.detect(t.id));
  const label=document.createElement('span');label.textContent=t.status;
  line.append(name,label);
  if(t.failed){const b=document.createElement('button');b.textContent='重试';b.disabled=busy;b.onclick=guarded(()=>run([t.id],true));line.append(b)}
@@ -83,7 +93,7 @@ function queue(){
 }
 async function run(ids,retry=false){
  if(busy)throw Error('请等待当前解析结束');
- if(!ids.length||ids.length>50)throw Error('请输入 1–50 条广告详情链接或数字编号');
+ if(!ids.length||ids.length>50)throw Error('请输入 1–50 条视频详情链接或 FB 广告编号');
  const hdOnly=$('#hd').checked;
  if(!retry)tasks=ids.map(id=>({id,status:'等待中'}));
  const jobs=tasks.filter(t=>ids.includes(t.id));busy=true;stop=false;
@@ -93,10 +103,14 @@ async function run(ids,retry=false){
  while(!stop&&pos<jobs.length){
  const task=jobs[pos++];task.status='解析中…';task.failed=false;queue();
  try{
+ if(Sites.detect(task.id).platform!=='ads'){
+  task.status='获取视频并检测音画…';queue();
+  await json('video',{url:task.id,hdOnly});await refresh();task.status='已就绪'
+ }else{
  const result=await json('resolve',{id:task.id,hdOnly});
  const n=await ingest(result.csv,task.id,result.info);
  if(!n)throw Error('没有有效视频');
- task.status='已匹配 '+n+' 条'
+ task.status='已匹配 '+n+' 条'}
  }catch(e){task.failed=true;task.status=e.message}
  done++;queue();note('本轮进度 '+done+' / '+jobs.length)
  }}
@@ -110,14 +124,17 @@ async function run(ids,retry=false){
 btn('go',async()=>{
  if(busy){stop=true;$('#go').disabled=true;return}
  const list=lines(),ids=[...new Set(list.map(getId).filter(Boolean))];
- if(list.length>50||list.some(s=>!getId(s)))throw Error('请输入 1–50 条有效广告详情链接或数字编号，搜索页不属于详情链接');
+ if(list.length>50)throw Error('每批最多 50 条');
+ const invalid=list.filter(s=>!getId(s)).length;
+ if(invalid&&!ids.length)throw Error('链接未识别，请点「支持平台」核对详情页格式');
+ if(invalid&&!confirm('跳过 '+invalid+' 条未识别链接，继续处理 '+ids.length+' 条？'))return;
  await run(ids)
 });
 btn('import',()=>$('[type=file]').click());
 $('[type=file]').onchange=guarded(async()=>{const el=$('[type=file]'),f=el.files[0];el.value='';if(!f)return;if(f.size>1e7)throw Error('文件超过 10 MB');note('已导入 '+await ingest(await f.text())+' 个唯一视频')});
 btn('help',()=>$('dialog').showModal());btn('close',()=>$('dialog').close());
 function stats(){
- const values=[['唯一视频',rows.length],['关联广告',new Set(rows.flatMap(r=>Object.keys(r.ads))).size],['实测 720p+',rows.filter(r=>Math.min(r.w,r.h)>=720).length],['多广告复用',rows.filter(r=>r.count>1).length]];
+ const values=[['唯一视频',rows.length],['关联广告',new Set(rows.filter(r=>!r.platform).flatMap(r=>Object.keys(r.ads))).size],['实测 720p+',rows.filter(r=>Math.min(r.w,r.h)>=720).length],['多广告复用',rows.filter(r=>r.count>1).length]];
  $('#stats').innerHTML=values.map(([name,n])=>'<div>'+name+'<b>'+n+'</b></div>').join('')
 }
 function tally(){
@@ -143,35 +160,35 @@ function card(r){
  if(r.url){v.src=r.url;v.onerror=()=>status.textContent='预览失效，请点更新';v.onloadedmetadata=()=>{r.w=v.videoWidth;r.h=v.videoHeight;r.seconds=v.duration;updateMeta(c,r)}}
  else{v.removeAttribute('controls');status.textContent='历史素材 · 更新后可播放'}
  updateMeta(c,r);
- el('summary').textContent='复用 '+r.count+' 条 · 查看关联编号与文案 ('+Object.keys(r.ads).length+')';
+ el('summary').textContent=r.platform?(r.title||'查看视频文案'):'复用 '+r.count+' 条 · 查看关联编号与文案 ('+Object.keys(r.ads).length+')';
  for(const ad of Object.values(r.ads)){
  const div=document.createElement('div');div.innerHTML='<a target="_blank" rel="noopener"></a><p></p><button>复制文案</button>';
- const a=div.querySelector('a');a.textContent=ad.id+' ↗';a.href='https://www.facebook.com/ads/library/?id='+ad.id;
+ const a=div.querySelector('a');a.textContent=ad.id+' ↗';a.href=r.original||'https://www.facebook.com/ads/library/?id='+ad.id;
  const body=[ad.title,ad.copy].filter(Boolean).join('\n');div.querySelector('p').textContent=body||'暂无文案';
  const cp=div.querySelector('button');cp.disabled=!body;cp.onclick=guarded(async()=>{await navigator.clipboard.writeText(body);cp.textContent='已复制'});
  el('section').append(div)
  }
- el('.redo').onclick=guarded(()=>run([r.id]));
+ el('.redo').onclick=guarded(()=>run([r.original||r.id]));
  el('.one').onclick=guarded(()=>send([r]));return c
 }
 function render(){
  const term=$('[type=search]').value.trim().toLowerCase(),sort=$('#sort').selectedIndex,min=+$('#quality').value;
- visible=rows.filter(r=>(mode==='all'||(mode==='fav'?r.fav:mode==='sent'?r.sent:r.count>1))&&(!min||Math.min(r.w,r.h)>=min)&&(!term||JSON.stringify(r.ads).toLowerCase().includes(term))).sort((a,b)=>sort===1?b.count-a.count:sort===2?(b.w*b.h||0)-(a.w*a.h||0):b.time-a.time);
+ visible=rows.filter(r=>(!$('#platform').value||$('#platform').value===(r.platform||'ads'))&&(mode==='all'||(mode==='fav'?r.fav:mode==='sent'?r.sent:r.count>1))&&(!min||Math.min(r.w,r.h)>=min)&&(!term||JSON.stringify(r.ads).toLowerCase().includes(term))).sort((a,b)=>sort===1?b.count-a.count:sort===2?(b.w*b.h||0)-(a.w*a.h||0):b.time-a.time);
  const keys=new Set(visible.map(r=>r.key));for(const k of selected)if(!keys.has(k))selected.delete(k);
  $('em').textContent=visible.length;const g=$('#grid');g.replaceChildren();stats();
- if(!visible.length)g.innerHTML=rows.length?'<div class="empty">没有符合条件的素材</div>':'<div class="empty"><strong>素材库还是空的</strong><p>粘贴一条广告链接，或导入 Meta HD 文案 CSV。</p></div>';
+ if(!visible.length)g.innerHTML=rows.length?'<div class="empty">没有符合条件的素材</div>':'<div class="empty"><strong>素材库还是空的</strong><p>粘贴一条视频链接，或导入 Meta HD 文案 CSV。</p></div>';
  for(const r of visible.slice(0,limit))g.append(card(r));
  if(visible.length>limit){const b=document.createElement('button');b.textContent='显示更多';b.onclick=()=>{limit+=36;render()};g.append(b)}
  tally()
 }
 for(const id of ['all','fav','reuse','sent'])btn(id,()=>{$('#'+mode).classList.remove('on');mode=id;$('#'+id).classList.add('on');render()});
-$('#sort').onchange=$('#quality').onchange=$('[type=search]').oninput=()=>{limit=36;render()};
+$('#platform').onchange=$('#sort').onchange=$('#quality').onchange=$('[type=search]').oninput=()=>{limit=36;render()};
 $('.lower input').onchange=e=>{for(const r of visible)selected[e.target.checked?'add':'delete'](r.key);render()};
 btn('clear',async()=>{if(busy||sending)throw Error('请等待任务结束');if(confirm('将永久清空此服务器共享库中的所有广告、收藏和首帧，所有使用者都会受影响。确认清空？')){await json('clear');await refresh()}});
 const chosen=()=>visible.filter(r=>selected.has(r.key));
 btn('csv',()=>{
  const data=selected.size?chosen():visible;if(!data.length)throw Error('暂无记录');
- const csv=[['广告编号','广告主','标题','主文案','复用广告数','分辨率','时长秒','文件字节','广告详情链接'],...data.flatMap(r=>Object.values(r.ads).map(a=>[a.id,a.name,a.title,a.copy,r.count,r.w?r.w+'x'+r.h:'',r.seconds,r.bytes,'https://www.facebook.com/ads/library/?id='+a.id]))].map(a=>a.map(v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
+ const csv=[['平台','素材编号','广告主或作者','标题','主文案','复用广告数','分辨率','时长秒','文件字节','原始链接'],...data.flatMap(r=>Object.values(r.ads).map(a=>[Sites.names[r.platform||'ads'],a.id,a.name,a.title,a.copy,r.count,r.w?r.w+'x'+r.h:'',r.seconds,r.bytes,r.original||'https://www.facebook.com/ads/library/?id='+a.id]))].map(a=>a.map(v=>'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv'}));a.download='AdShelf.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
 });
 let sending=false;
@@ -182,7 +199,7 @@ async function send(items){
  if(prior&&!confirm('其中 '+prior+' 个视频已传输过，继续下载？'))return;
  sending=true;tally();
  try{
- const stale=[...new Set(items.filter(r=>!r.url).map(r=>r.id))];
+ const stale=[...new Set(items.filter(r=>!r.url).map(r=>r.original||r.id))];
  if(stale.length){if(busy)throw Error('请先完成当前任务');await run(stale)}
  const {token}=await json('prepare',{keys:items.map(r=>r.key)});
  const a=document.createElement('a');a.href='/file/'+token;a.download='';a.click();

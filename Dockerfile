@@ -8,7 +8,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && ./node_modules/.bin/playwright-core install --with-deps chromium --only-shell \
  && chmod -R a+rX /opt/browsers \
  && install -d -m 0750 -o node -g node /data
-COPY server.js resolver.js library.js core.js app.js index.html style.css LICENSE ./
+COPY platforms.js media.js server.js resolver.js library.js core.js app.js index.html style.css LICENSE ./
 USER node
 EXPOSE 8920
 CMD ["node","server.js"]

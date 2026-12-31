@@ -5,6 +5,15 @@ const {allowed}=require('./resolver');
 const db=new DatabaseSync(process.env.SHELF_DB||__dirname+'/shelf.sqlite');
 db.exec('CREATE TABLE IF NOT EXISTS media(k TEXT PRIMARY KEY, updated INTEGER, data TEXT, fav INTEGER DEFAULT 0, sent INTEGER DEFAULT 0, cover BLOB)');
 const put=db.prepare('INSERT INTO media(k,updated,data) VALUES(?,?,?) ON CONFLICT(k) DO UPDATE SET data=excluded.data,updated=excluded.updated');
+const media=require('./media');
+function storeVideo({row,jpg}){
+ const k=row.key;
+ const old=db.prepare('SELECT data FROM media WHERE k=?').get(k);
+ const now=Date.now(), item={...row,first:old?JSON.parse(old.data).first:now,reported:1,ads:{[row.id]:{id:row.id,name:row.name,title:row.title,copy:row.copy}}};
+ put.run(k,now,JSON.stringify(item));
+ if(jpg?.length)db.prepare('UPDATE media SET cover=? WHERE k=?').run(jpg,k);
+ return {key:k}
+}
 const live=new Map(),tickets=new Map();
 const key=url=>createHash('sha256').update(new URL(url).pathname).digest('hex');
 const clip=(s,n=200)=>typeof s==='string'?s.slice(0,n):'';
@@ -29,7 +38,7 @@ function save(rows){
 function list(){
  return db.prepare('SELECT k,data,updated,fav,sent,cover IS NOT NULL AS hasCover FROM media ORDER BY updated DESC LIMIT 3000').all().map(x=>{
  const r=JSON.parse(x.data),v=live.get(x.k);
- return {...r,...r.ads[r.id],time:x.updated,fav:!!x.fav,sent:x.sent,hasCover:x.hasCover,count:Math.max(r.reported,Object.keys(r.ads).length),url:v?.until>Date.now()?v.url:null}
+ return {...r,...r.ads[r.id],time:x.updated,fav:!!x.fav,sent:x.sent,hasCover:x.hasCover,count:Math.max(r.reported,Object.keys(r.ads).length),url:r.platform?(media.lookup(x.k)?'/preview/'+x.k:null):(v?.until>Date.now()?v.url:null)}
  })
 }
 function command(program,args,bytes){
@@ -66,7 +75,7 @@ function act(path,body){
  if(path==='/list')return list();
  if(path==='/inspect')return inspect(body.key);
  if(path==='/star'){db.prepare('UPDATE media SET fav=? WHERE k=?').run(body.fav?1:0,body.key);return {}}
- if(path==='/clear'){db.exec('DELETE FROM media');live.clear();tickets.clear();return {}}
+ if(path==='/clear'){db.exec('DELETE FROM media');media.sweep(true);live.clear();tickets.clear();return {}}
  if(path==='/prepare'){
  const keys=new Set(body.keys);
  if(!keys.size||keys.size>50)throw Error('每批限 1–50 个唯一视频');
@@ -80,4 +89,4 @@ function act(path,body){
 }
 function sent(rows){for(const r of rows)db.prepare('UPDATE media SET sent=? WHERE k=?').run(Date.now(),r.key)}
 setInterval(()=>{for(const m of [live,tickets])for(const [k,v] of m)if(v.until<Date.now()&&v.state!=='sending')m.delete(k)},60000).unref();
-module.exports={act,cover,tickets,sent};
+module.exports={storeVideo,act,cover,tickets,sent};

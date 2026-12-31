@@ -1,6 +1,8 @@
 *
 !package*.json
 !server.js
+!platforms.js
+!media.js
 !core.js
 !resolver.js
 !library.js

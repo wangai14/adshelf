@@ -1,9 +1,15 @@
-# AdShelf 0.5 · 服务器快速部署
+# AdShelf 1.0 Beta · 服务器快速部署
 
-单一共享素材库，适合个人或可信团队。Linux 服务器需有 Docker Engine、Docker Compose v2（支持 --wait）、Git、OpenSSL。私有仓库需先配置 GitHub 只读部署密钥或用 gh auth login 登录有权限的 GitHub 账号。
+保留 Facebook 广告资料库专用解析。新增 Facebook 普通视频、Instagram、TikTok、YouTube、Pinterest、X、Vimeo、哔哩哔哩、抖音、小红书、微博和 Reddit 的公开单条视频链接识别。可混合粘贴、按平台筛选和批量打包。新增入口已做本地模拟测试，尚未逐站实测。请使用有权下载的视频详情页完整链接。
+
+普通视频先缓存到服务器临时目录，再检测音画及清晰度。每条上限 250 MiB、30 分钟，需有音轨；高清模式要求短边至少 720 像素。缓存约 30 分钟，最多 30 条，容量紧张时会提前暂停接收。建议小批量解析后及时下载。登录限制、地区及服务器网络均可能影响结果。
+
+从 0.5 更新：先按下文备份数据库，再依次执行 git fetch origin、git switch codex/multi-video 和 sh deploy.sh。
+
+单一共享素材库，适合个人或可信团队。Linux 服务器需有 Docker Engine、Docker Compose v2（支持 --wait）、Git、OpenSSL。公开仓库可直接克隆。
 
 ```sh
-git clone https://github.com/wangai14/adshelf.git
+git clone -b codex/multi-video https://github.com/wangai14/adshelf.git
 cd adshelf
 sh deploy.sh
 ```
